@@ -2,10 +2,10 @@
  :ratchets
  [{:id :crap/cc-over-limit :ears "When a new function exceeds the consumer limit or a baselined function grows, check shall refuse."
    :misreadings ["A baseline permits further growth." "A source move is new debt."]
-   :witness "test_crap" :fixture "test/fixtures/crap-grew" :since "v1"}
+   :witness "test_catalog" :fixture "test/fixtures/crap-grew" :since "v1"}
   {:id :dry/new-pair :ears "When a new duplicate pair appears, check shall refuse."
    :misreadings ["Line numbers identify functions."]
-   :witness "test_dry" :fixture "test/fixtures/dry-pair" :since "v1"}
+   :witness "test_catalog" :fixture "test/fixtures/dry-pair" :since "v1"}
   {:id :js/iife-measured :ears "When JavaScript wraps functions in top-level IIFEs, both analyzers shall measure the bodies."
    :misreadings ["Wrapper text in comments is executable." "Plain JS must be scanned twice."]
-   :witness "test_js" :fixture "test/fixtures/js-iife" :since "v1"}]}
+   :witness "test_catalog" :fixture "test/fixtures/js-iife" :since "v1"}]}

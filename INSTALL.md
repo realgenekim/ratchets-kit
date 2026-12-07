@@ -52,3 +52,7 @@ once per analyzer as byte-preserving unwrapped TypeScript, then identities map b
 Unsupported files, language exclusions, unwrap failures, name collisions, and JS files with no reported functions
 are visible in the inventory. This is not a coverage claim: CSS, embedded programs and extensionless Python remain
 outside v1. See `resources/ratchets/catalog.edn` for executable witnesses.
+
+To add a catalog ratchet backed by the existing driver, add one catalog record pointing to `test_catalog` and
+one fixture directory containing `red/`, `clean/`, and `expected.txt` (the expected refusal message). The catalog
+test discovers and executes those twins automatically. A new measurement rule still requires its driver implementation.

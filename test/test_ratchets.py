@@ -60,14 +60,14 @@ class Ratchets(unittest.TestCase):
                     self.assertEqual(set(measured), {'javascript src/a.js::big', 'javascript src/a.js::nestedFn',
                         'javascript src/b.js::twinA','javascript src/c.js::twinB','javascript src/d.js::plain'})
                     self.assertEqual(len(measured_pairs),1)
-    def test_crap(self): self.witness('crap-grew','NEW python src/case.py::fresh')
-    def test_dry(self): self.witness('dry-pair','NEW DUPLICATE')
-    def test_js(self): self.witness('js-iife','NEW javascript src/a.js::big')
     def test_catalog(self):
         catalog=r.read_edn((ROOT/'resources/ratchets/catalog.edn').read_text())
         for entry in catalog[':ratchets']:
             self.assertTrue((ROOT/entry[':fixture']).is_dir())
             self.assertTrue(callable(getattr(self,entry[':witness'])))
+            fixture = ROOT/entry[':fixture']
+            with self.subTest(ratchet=entry[':id']):
+                self.witness(fixture.name,(fixture/'expected.txt').read_text().strip())
     def test_waiver(self):
         with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
             root=self.setup_tree(d,'crap-grew','clean')

@@ -3,9 +3,9 @@
 A shared kit of quality ratchets that any of Gene's repositories can inherit, so a hard-won fix in one repository
 reaches every consumer automatically.
 
-**Status: skeleton.** A brain fleet is designing the kit's shape. Its write-up will land at
-`~/handoffs/ratchets-kit-fleet-2026-12-07.md`, and this README follows it once it lands. There is no remote yet; see
-"Open questions".
+**Status: skeleton.** The design is the brain-fleet synthesis `~/handoffs/ratchets-kit-fleet-2026-12-07.md`
+(sections 4 and 5 hold the v1 spec). It stays local with no remote until Gene answers decisions D-1 to D-3 (anvil-cos
+numbers them 23 to 25). v1 accepts no new waivers.
 
 ## Purpose, in Gene's words (voice transcripts, 2026-12-07)
 
@@ -47,7 +47,8 @@ The pieces come from code-directory-cluster's quality ratchet once its blind-spo
 
 ## Open questions for Gene
 
-1. **Owner.** Which GitHub account owns this repository (realgenekim, or an organization), and who creates it: Gene
-   or skiff-cos? It stays local at `~/src/ratchets-kit` on Anvil until then.
-2. **Language.** Should the wrapper be Clojure/Babashka throughout (the current code-directory-cluster ratchet is
-   Python)?
+1. **Owner.** Which GitHub account owns this repository, and who creates it: Gene or skiff-cos? It stays local at
+   `~/src/ratchets-kit` on Anvil until then.
+2. **D-3.** Make a new repository now, or grow kaocha-sublime's `ratchet/` library in place?
+3. **D-2.** Who has waiver authority? Until Gene answers, v1 accepts no new waivers.
+4. **D-1.** What does "100%" mean: the gate runs locally and in CI, or full file coverage as well?

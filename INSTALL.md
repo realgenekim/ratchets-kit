@@ -56,3 +56,43 @@ outside v1. See `resources/ratchets/catalog.edn` for executable witnesses.
 To add a catalog ratchet backed by the existing driver, add one catalog record pointing to `test_catalog` and
 one fixture directory containing `red/`, `clean/`, and `expected.txt` (the expected refusal message). The catalog
 test discovers and executes those twins automatically. A new measurement rule still requires its driver implementation.
+
+Consumer controls (v1b) are data in `ratchets.edn`:
+
+```clojure
+:coverage {:roots ["src" "bin"]
+           :suffixes [".clj" ".py" ".css" ""]
+           :exemptions {"src/vendor/*" "Vendored dependencies."
+                        "src/*.css" "Stylesheets are outside analyzer support."}}
+:boundaries [{:id :boundary/direct-io
+              :pattern {:token "direct_io"} ; alternatively {:regex "..."}
+              :scope ["src/**/*.py"]
+              :allowlist "quality/direct-io.edn"}]
+:test-floor {:min-tests 100 :count 105}
+```
+
+Coverage roots and suffixes define first-party inventory independently of analyzer language globs.
+Use `""` for extensionless files. Every included file must be analysed or match an exemption with a
+nonblank reason. Exemptions are printed; unsupported or excluded files without a reason refuse.
+Every scan must select at least one file. Legacy consumers without `:coverage` retain their `:scope`
+inventory, with unsupported files now refusing instead of silently passing.
+
+Boundary owners are repository-relative **file paths**, stored as an EDN set of strings (`#{"src/old.py"}`).
+Patterns scan file text, including comments and strings; token matching uses identifier boundaries.
+Declare initial debt explicitly at adoption. `check` and `update` require `--base-ref REF` or
+`RATCHETS_BASE_REF` / `QUALITY_BASE_REF`, compare against `git merge-base HEAD REF`, and refuse any added
+owner (including an allowlist newly introduced with debt). Establish initial debt in a reviewed adoption
+commit before enabling the rule. `update` only removes owners whose occurrences disappeared, and never
+adds occurrences. Scope is a list of root paths or Python Path glob patterns. A zero-file boundary scan refuses.
+
+Pass the current runner count with `check --test-count N` and declare `:test-floor {:min-tests 100}`.
+`:count` in the example is useful for generated consumer data and fixtures; regenerate it after each run.
+Instead of passing a runner count, use `:test-floor {:min-tests 100 :runner :unittest :summary "test.log"}`.
+Supported summaries: `:unittest` (`Ran N tests in ...s` plus `OK`, subtracting skipped/expected failures),
+`:kaocha` (`N tests, ...`), `:pytest` (`N passed`), or `:junit` (one `<testsuite tests="N">`, subtracting skipped tests).
+A missing or ambiguous summary refuses. Run the runner successfully first, then check its captured summary;
+a count is evidence of execution, not a replacement for the runner's success verdict. Set positive floors.
+
+Catalog additions require a one-sentence `:objective`, `:ears`, a real `:witness` test, `:fixture` with RED
+and clean twins, and `:since "v1"`. `make test` executes every catalog fixture and refuses missing links or
+objectives. The kit's `catalog-meta` planted fixture verifies the meta-check itself refuses a missing objective.

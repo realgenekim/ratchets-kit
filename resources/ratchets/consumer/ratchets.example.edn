@@ -1,6 +1,16 @@
-{:scope ["src"]
+{:coverage {:roots ["src"]
+             :suffixes [".clj" ".cljc" ".cljs" ".py" ".js" ".mjs" ".cjs" ".jsx" ".css"]
+             :exemptions {"src/*.css" "Stylesheets are outside analyzer support."}}
+ :scope ["src"]
  :languages {:clojure ["*.clj" "*.cljc" "*.cljs"] :python ["*.py"] :javascript ["*.js" "*.mjs" "*.cjs" "*.jsx"]}
  :clojure-root "src"
  :limit 15
  :dryer {:threshold 0.82 :min-lines 4 :min-nodes 20}
  :baselines {:crap "quality/crap-baseline.edn" :dry "quality/dry-baseline.edn"}}
+
+;; Optional controls (inside the map above):
+;; :boundaries [{:id :boundary/direct-io :pattern {:token "direct_io"}
+;;               :scope ["src/**/*.py"] :allowlist "quality/direct-io.edn"}]
+;; :test-floor {:min-tests 100 :runner :unittest :summary "test.log"}
+;; Boundary allowlist: EDN set of repository-relative file owner keys.
+;; Requires --base-ref REF (compared with merge-base HEAD REF); update only shrinks.

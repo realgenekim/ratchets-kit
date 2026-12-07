@@ -58,3 +58,9 @@ provenance checks. Analyzer pins live only in `resources/ratchets/tools.edn`. Th
 misreadings, live witnesses and planted RED/clean fixtures. Migration is tracked in
 [the later consumer card](docs/cards/migrate-consumers.md). CSS, embedded strings, sum-CC, coverage, plugin loading
 and automated bumps remain outside v1. No source repository was migrated.
+
+v1b adds catalog objectives with executable RED/clean witnesses, consumer-declared first-party coverage
+inventory, a generic merge-base shrink-only file-owner allowlist engine, and test-count/zero-scan guards.
+See INSTALL.md for the EDN controls and summary formats. Analyzer pins use the realgenekim remotes because
+CDC is the only blocking gate; tools.edn records why other copies use unclebob at the same SHAs.
+The checks were copied and adapted from CDC, kiloclaw, and maven; their source repositories remain unchanged.

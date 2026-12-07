@@ -1,3 +1,4 @@
 {:crapper {:git/url "https://github.com/realgenekim/crapper" :git/sha "e344bb98b42d51d4ea58524b5d285591c9bfc86b"}
  :dryer {:git/url "https://github.com/realgenekim/dryer" :git/sha "99009614bbcac144863982da931159042f9b73b6"}
+ :remote-note "Other repos fetch the same SHAs from unclebob/crapper and unclebob/dryer; realgenekim was chosen because it backs the only blocking gate (CDC)."
  :pip ["tree-sitter==0.26.0" "tree-sitter-language-pack==1.22.1"]}

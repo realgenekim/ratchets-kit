@@ -1,11 +1,26 @@
 {:policy {:waivers :none}
  :ratchets
- [{:id :crap/cc-over-limit :ears "When a new function exceeds the consumer limit or a baselined function grows, check shall refuse."
+ [{:id :crap/cc-over-limit :objective "Prevent complexity growth beyond recorded debt." :ears "When a new function exceeds the consumer limit or a baselined function grows, check shall refuse."
    :misreadings ["A baseline permits further growth." "A source move is new debt."]
    :witness "test_catalog" :fixture "test/fixtures/crap-grew" :since "v1"}
-  {:id :dry/new-pair :ears "When a new duplicate pair appears, check shall refuse."
+  {:id :dry/new-pair :objective "Prevent new duplicated function pairs." :ears "When a new duplicate pair appears, check shall refuse."
    :misreadings ["Line numbers identify functions."]
    :witness "test_catalog" :fixture "test/fixtures/dry-pair" :since "v1"}
-  {:id :js/iife-measured :ears "When JavaScript wraps functions in top-level IIFEs, both analyzers shall measure the bodies."
+  {:id :js/iife-measured :objective "Measure functions inside JavaScript IIFEs." :ears "When JavaScript wraps functions in top-level IIFEs, both analyzers shall measure the bodies."
    :misreadings ["Wrapper text in comments is executable." "Plain JS must be scanned twice."]
-   :witness "test_catalog" :fixture "test/fixtures/js-iife" :since "v1"}]}
+   :witness "test_catalog" :fixture "test/fixtures/js-iife" :since "v1"}
+  {:id :catalog/objectives :objective "Reject catalog entries without objectives and executable RED witnesses."
+   :ears "When the control is violated, check shall refuse."
+   :witness "test_catalog" :fixture "test/fixtures/catalog-meta" :since "v1"}
+  {:id :coverage/first-party-accounted :objective "Account for every declared first-party file through analysis or a reasoned exemption."
+   :ears "When the control is violated, check shall refuse."
+   :witness "test_catalog" :fixture "test/fixtures/coverage" :since "v1"}
+  {:id :boundary/shrink-only :objective "Refuse forbidden occurrences outside a merge-base shrink-only file-owner debt list."
+   :ears "When the control is violated, check shall refuse."
+   :witness "test_catalog" :fixture "test/fixtures/boundary" :since "v1"}
+  {:id :tests/count-floor :objective "Refuse runner counts below the consumer minimum."
+   :ears "When the control is violated, check shall refuse."
+   :witness "test_catalog" :fixture "test/fixtures/test-floor" :since "v1"}
+  {:id :scan/nonempty :objective "Refuse scans that analyse zero files."
+   :ears "When the control is violated, check shall refuse."
+   :witness "test_catalog" :fixture "test/fixtures/zero-files" :since "v1"}]}

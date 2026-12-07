@@ -1,0 +1,1 @@
+{:boundaries [{:pattern {:token "FORBIDDEN"} :scope ["src/*.py"] :allowlist "quality/boundary.edn"}]}

@@ -22,6 +22,33 @@ r.TOOLS = {k: (n, TOOLS[':'+n][':git/sha']) for k,n in [('crap','crapper'),('dry
 r.SCOPE = ('src',)
 r.CONFIG = {}
 
+def render_config(value):
+    if isinstance(value, dict):
+        return '{' + ' '.join(render_config(k) + ' ' + render_config(v) for k,v in value.items()) + '}'
+    if isinstance(value, (list, tuple)):
+        return '[' + ' '.join(render_config(v) for v in value) + ']'
+    if isinstance(value, str) and value.startswith(':'):
+        return value
+    return json.dumps(value)
+
+
+def init_git(root):
+    for args in [('init','-q'), ('add','.'), ('-c','user.name=fixture','-c','user.email=fixture@localhost','commit','-qm','base')]:
+        subprocess.run(['git',*args],cwd=root,check=True,capture_output=True)
+
+
+def validate_catalog(catalog, test):
+    for entry in catalog[':ratchets']:
+        for field in [':objective', ':ears', ':witness', ':fixture', ':since']:
+            test.assertTrue(isinstance(entry.get(field), str) and entry[field].strip(), 'missing ' + field)
+        test.assertNotIn('\n', entry[':objective'])
+        test.assertTrue(callable(getattr(test, entry[':witness'], None)))
+        test.assertTrue(entry[':witness'].startswith('test_'))
+        fixture = ROOT / entry[':fixture']
+        for part in ['red', 'clean', 'expected.txt']:
+            test.assertTrue((fixture/part).exists(), str(fixture/part))
+
+
 class Ratchets(unittest.TestCase):
     def run_driver(self, root, command='check', **env):
         return subprocess.run([PYTHON, str(DRIVER), command, '--root', str(root)], capture_output=True, text=True,
@@ -30,8 +57,16 @@ class Ratchets(unittest.TestCase):
 
     def setup_tree(self, directory, fixture, twin):
         root = Path(directory)
-        shutil.copytree(ROOT / 'test/fixtures' / fixture / twin, root / 'src')
+        source = ROOT / 'test/fixtures' / fixture / twin
+        shutil.copytree(source, root / 'src')
         (root / 'ratchets.edn').write_text('{:scope ["src"] :limit 15}')
+        overlay = source / 'config.edn'
+        if overlay.exists():
+            config = r.read_edn((root/'ratchets.edn').read_text())
+            config.update(r.read_edn(overlay.read_text()))
+            # Keep fixture control data outside the declared source inventory.
+            (root/'src/config.edn').unlink()
+            (root/'ratchets.edn').write_text(render_config(config))
         (root / 'quality').mkdir()
         for kind, entries in [('crap', {}), ('dry', set())]:
             (root / r.baseline_path(kind)).write_text(r.render_baseline(kind, entries))
@@ -41,7 +76,17 @@ class Ratchets(unittest.TestCase):
         for twin in ['red', 'clean']:
             with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
                 root = self.setup_tree(d, fixture, twin)
-                result = self.run_driver(root)
+                if fixture == 'catalog-meta':
+                    try:
+                        validate_catalog(r.read_edn((root/'src/catalog.edn').read_text()), self)
+                        result = subprocess.CompletedProcess([], 0, '', '')
+                    except AssertionError as error:
+                        result = subprocess.CompletedProcess([], 1, '', str(error))
+                else:
+                    if fixture == 'boundary':
+                        (root/'quality/boundary.edn').write_text('#{}')
+                        init_git(root)
+                    result = self.run_driver(root, **({'RATCHETS_BASE_REF':'HEAD'} if fixture=='boundary' else {}))
                 output = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 1 if twin=='red' else 0, output)
                 if twin=='red':
@@ -62,12 +107,79 @@ class Ratchets(unittest.TestCase):
                     self.assertEqual(len(measured_pairs),1)
     def test_catalog(self):
         catalog=r.read_edn((ROOT/'resources/ratchets/catalog.edn').read_text())
+        validate_catalog(catalog, self)
         for entry in catalog[':ratchets']:
             self.assertTrue((ROOT/entry[':fixture']).is_dir())
             self.assertTrue(callable(getattr(self,entry[':witness'])))
             fixture = ROOT/entry[':fixture']
             with self.subTest(ratchet=entry[':id']):
                 self.witness(fixture.name,(fixture/'expected.txt').read_text().strip())
+    def test_boundary_debt_only_shrinks(self):
+        with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
+            root = self.setup_tree(d, 'boundary', 'red')
+            debt = root/'quality/boundary.edn'
+            debt.write_text('#{"src/case.py"}')
+            init_git(root)
+            self.assertEqual(self.run_driver(root, RATCHETS_BASE_REF='HEAD').returncode, 0)
+            self.assertIn('boundary requires', self.run_driver(root).stderr)
+            (root/'src/case.py').write_text('def simple():\n    return 1\n')
+            self.assertEqual(self.run_driver(root, 'update', RATCHETS_BASE_REF='HEAD').returncode, 0)
+            self.assertEqual(r.owner_entries(debt.read_text()), set())
+            # Commit the shrink, then an older branch target must still see the shrink at merge-base.
+            subprocess.run(['git','add','.'],cwd=root,check=True)
+            subprocess.run(['git','-c','user.name=fixture','-c','user.email=fixture@localhost',
+                            'commit','-qm','shrink'],cwd=root,check=True)
+            debt.write_text('#{"src/case.py"}')
+            for command in ['check', 'update']:
+                result = self.run_driver(root, command, RATCHETS_BASE_REF='HEAD')
+                self.assertIn('allowlist grew relative to merge-base', result.stderr)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(r.owner_entries(debt.read_text()), {'src/case.py'})
+
+    def test_boundary_regex_and_empty_scan(self):
+        with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
+            root = self.setup_tree(d, 'boundary', 'red')
+            rule = {':scope':['src/*.py'], ':pattern':{':regex':'FORB.*'}}
+            self.assertEqual(r.boundary_matches(root, rule), {'src/case.py'})
+            rule[':scope'] = ['absent/*.py']
+            with self.assertRaisesRegex(ValueError, '0 files scanned'):
+                r.boundary_matches(root, rule)
+
+    def test_floor_summary_counts(self):
+        samples = [(':unittest', 'Ran 4 tests in 0.1s\nOK (skipped=2)\n', 2),
+                   (':kaocha', '4 tests, 8 assertions, 0 failures.', 4),
+                   (':pytest', '=== 4 passed in 0.1s ===', 4),
+                   (':junit', '<testsuite tests="6" skipped="2"></testsuite>', 4)]
+        for runner, text, count in samples:
+            self.assertEqual(r.summary_count(text, runner), count)
+            with self.assertRaises(ValueError):
+                r.summary_count(text + '\n' + text, runner)
+            with self.assertRaises(ValueError):
+                r.summary_count('no summary', runner)
+        with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
+            root = self.setup_tree(d, 'test-floor', 'clean')
+            (root/'runner.log').write_text('Ran 2 tests in 0.1s\nOK (skipped=1)\n')
+            config = r.read_edn((root/'ratchets.edn').read_text())
+            config[':test-floor'] = {':runner':':unittest', ':summary':'runner.log', ':min-tests':2}
+            (root/'ratchets.edn').write_text(render_config(config))
+            result = self.run_driver(root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('below floor', result.stderr)
+
+    def test_catalog_missing_links_and_blank_exemption(self):
+        catalog = r.read_edn((ROOT/'resources/ratchets/catalog.edn').read_text())
+        for field in [':objective', ':witness', ':fixture']:
+            entry = dict(catalog[':ratchets'][0])
+            del entry[field]
+            with self.assertRaises(AssertionError):
+                validate_catalog({':ratchets':[entry]}, self)
+        with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
+            root = self.setup_tree(d, 'coverage', 'clean')
+            config = r.read_edn((root/'ratchets.edn').read_text())
+            config[':coverage'][':exemptions']['src/style.css'] = ' '
+            (root/'ratchets.edn').write_text(render_config(config))
+            self.assertIn('requires a reason', self.run_driver(root).stderr)
+
     def test_waiver(self):
         with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
             root=self.setup_tree(d,'crap-grew','clean')

@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
+import fnmatch
 import hashlib
 from io import StringIO
 import json
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from time import monotonic
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -138,15 +140,39 @@ def parse_baseline(kind, text):
     return entries, {}
 
 
-def source_files(root):
+def walk_files(root, patterns, skip=True):
     files = set()
-    for pattern in SCOPE:
+    for pattern in patterns:
         for path in root.glob(pattern):
             candidates = path.rglob("*") if path.is_dir() else [path]
             for f in candidates:
-                if f.is_file() and not set(f.relative_to(root).parts) & SKIP_DIRS:
+                if f.is_file() and (not skip or not set(f.relative_to(root).parts) & SKIP_DIRS):
                     files.add(f)
     return sorted(files)
+
+
+def source_files(root):
+    coverage = CONFIG.get(":coverage")
+    if coverage is None:
+        return walk_files(root, SCOPE)
+    files = walk_files(root, coverage[":roots"], skip=False)
+    suffixes = coverage[":suffixes"]
+    return [f for f in files if f.suffix in suffixes]
+
+
+def inventory_files(root, files):
+    exemptions = CONFIG.get(":coverage", {}).get(":exemptions", {})
+    if any(not isinstance(reason, str) or not reason.strip() for reason in exemptions.values()):
+        raise ValueError("coverage exemption requires a reason")
+    selected = []
+    for f in files:
+        rel = f.relative_to(root).as_posix()
+        reason = next((v for pattern, v in exemptions.items() if fnmatch.fnmatchcase(rel, pattern)), None)
+        if reason:
+            print(f"NOT ANALYSED ({reason}): {rel}")
+        else:
+            selected.append(f)
+    return selected
 
 
 def relative_file(root, path):
@@ -439,8 +465,42 @@ def script_forms(source):
     return result
 
 
+def prepare_source(root, f, work, mapped, paths, unaccounted):
+    rel = f.relative_to(root).as_posix()
+    language = next((lang for lang, globs in CONFIG.get(":languages", {}).items() if any(f.match(g) for g in globs)), None)
+    if CONFIG.get(":languages") and language is None:
+        print(f"NOT ANALYSED (outside language globs; no exemption): {rel}")
+        unaccounted.append(rel)
+        return
+    if f.suffix in JS_EXTENSIONS:
+        new, _, error = unwrap(f.read_bytes())
+        if error:
+            print(f"NOT ANALYSED (JavaScript unwrap failed): {rel}")
+            raise ValueError("JavaScript unwrap failed")
+        dest = (work / "source" / rel).with_suffix(".ts")
+        if dest in mapped:
+            print(f"NOT ANALYSED (name collisions): {rel}")
+            raise ValueError("name collisions")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(new)
+        mapped[dest] = f
+        paths.append(dest)
+    elif f.suffix in CLJ_EXTENSIONS | {".py", ".ts", ".tsx"}:
+        if f.suffix == ".py":
+            ast.parse(f.read_text(encoding="utf-8"))
+        paths.append(f)
+    else:
+        print(f"NOT ANALYSED (unsupported file; no exemption): {rel}")
+        unaccounted.append(rel)
+
+
 def scan(root):
     files = source_files(root)
+    selected = inventory_files(root, files)
+    if not selected:
+        print(f"ANALYSED 0 of {len(files)} first-party files")
+        raise ValueError("0 files scanned; refusing vacuous pass")
+    unaccounted = []
     complexity, pairs = {}, set()
     analysed = []
     print(f"INVENTORY: {len(files)} scoped files")
@@ -448,33 +508,11 @@ def scan(root):
         work = Path(directory)
         mapped = {}
         paths = []
-        for f in files:
-            rel = f.relative_to(root).as_posix()
-            language = next((lang for lang, globs in CONFIG.get(":languages", {}).items() if any(f.match(g) for g in globs)), None)
-            if CONFIG.get(":languages") and language is None:
-                print(f"NOT ANALYSED (outside language globs): {rel}")
-                continue
-            if f.suffix in JS_EXTENSIONS:
-                new, _, error = unwrap(f.read_bytes())
-                if error:
-                    print(f"NOT ANALYSED (JavaScript unwrap failed): {rel}")
-                    raise ValueError("JavaScript unwrap failed")
-                dest = (work / "source" / rel).with_suffix(".ts")
-                if dest in mapped:
-                    print(f"NOT ANALYSED (name collisions): {rel}")
-                    raise ValueError("name collisions")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(new)
-                mapped[dest] = f
-                paths.append(dest)
-            elif f.suffix in CLJ_EXTENSIONS | {".py", ".ts", ".tsx"}:
-                if f.suffix == ".py":
-                    ast.parse(f.read_text(encoding="utf-8"))
-                paths.append(f)
-            else:
-                print(f"NOT ANALYSED (unsupported file): {rel}")
+        for f in selected:
+            prepare_source(root, f, work, mapped, paths, unaccounted)
         if not paths:
-            raise ValueError("no analysable files")
+            print(f"ANALYSED 0 of {len(files)} first-party files")
+            raise ValueError("0 files scanned; refusing vacuous pass")
         # One invocation per analyzer; JS appears only as its unwrapped shadow.
         reports = {kind: run_tool(kind, root, work / kind, paths) for kind in TOOLS}
         # Map shadow identities before they leave the scanner.
@@ -501,11 +539,14 @@ def scan(root):
             rel = original.relative_to(root).as_posix()
             if f in mapped and not any((" " + rel + "::") in k for k in complexity):
                 print(f"NOT ANALYSED (no functions after unwrap): {rel}")
+                unaccounted.append(rel)
             else:
                 analysed.append(rel)
-        print(f"ANALYSED {len(analysed)} of {len(files)} files")
+        print(f"ANALYSED {len(analysed)} of {len(files)} first-party files")
         for rel in analysed:
             print("  " + rel)
+    if unaccounted:
+        raise ValueError("unaccounted first-party files: " + ", ".join(unaccounted))
     print(f"{len(complexity)} complexity keys, {sum(c > LIMIT for c in complexity.values())} over {LIMIT}, {len(pairs)} duplicate pairs")
     return complexity, pairs
 
@@ -693,6 +734,101 @@ def atomic_write(path, content):
             Path(stream.name).unlink(missing_ok=True)
 
 
+def owner_entries(text):
+    entries = read_edn(text)
+    if not isinstance(entries, set) or any(not isinstance(x, str) or x.startswith(":") for x in entries):
+        raise ValueError("allowlist must be an EDN set of file owner keys")
+    return entries
+
+
+def boundary_base(root, ref, path):
+    if not ref:
+        raise ValueError("boundary requires --base-ref or RATCHETS_BASE_REF (merge-base target)")
+    base = git(root, "merge-base", "HEAD", ref).strip()
+    exists = git(root, "ls-tree", "--name-only", base, "--", path).strip()
+    return owner_entries(git(root, "show", f"{base}:{path}")) if exists else set()
+
+
+def boundary_matches(root, rule):
+    files = walk_files(root, rule[":scope"], skip=False)
+    if not files:
+        raise ValueError("0 files scanned; refusing vacuous pass")
+    pattern = rule[":pattern"]
+    if ":token" in pattern:
+        regex = r"(?<![\w/-])" + re.escape(pattern[":token"]) + r"(?![\w/-])"
+    else:
+        regex = pattern[":regex"]
+    matcher = re.compile(regex)
+    return {f.relative_to(root).as_posix() for f in files if matcher.search(f.read_text())}
+
+
+def boundaries(root, operation, ref):
+    pending = []
+    for rule in CONFIG.get(":boundaries", []):
+        path = rule[":allowlist"]
+        allowed = owner_entries((root / path).read_text())
+        previous = boundary_base(root, ref, path)
+        if allowed - previous:
+            raise ValueError("allowlist grew relative to merge-base: " + path)
+        current = boundary_matches(root, rule)
+        if current - allowed:
+            raise ValueError("NEW forbidden occurrence: " + ", ".join(sorted(current - allowed)))
+        pending.append((root / path, "#{" + " ".join(quoted(x) for x in sorted(allowed & current)) + "}\n"))
+    return pending if operation == "update" else []
+
+
+def junit_count(text):
+    try:
+        suite = ET.fromstring(text)
+    except ET.ParseError as error:
+        raise ValueError("invalid JUnit summary") from error
+    if suite.tag != "testsuite" or suite.findall("testsuite"):
+        raise ValueError("expected exactly one JUnit testsuite")
+    return int(suite.attrib["tests"]) - int(suite.get("skipped", "0"))
+
+
+def summary_count(text, runner):
+    if runner == ":junit":
+        return junit_count(text)
+    patterns = {":unittest": r"^Ran (\d+) tests? in [\d.]+s$",
+                ":kaocha": r"(\d+) tests, ", ":pytest": r"(\d+) passed",
+                ":junit": r'<testsuite\b[^>]*tests="(\d+)"'}
+    matches = re.findall(patterns[runner], text, re.M)
+    if len(matches) != 1:
+        raise ValueError("expected exactly one test-count summary")
+    count = int(matches[0])
+    if runner == ":unittest":
+        if not re.search(r"^OK(?: \(.*\))?$", text, re.M):
+            raise ValueError("runner did not report OK")
+        count -= sum(int(n) for n in re.findall(r"(?:skipped|expected failures)=(\d+)", text))
+    return count
+
+
+def test_floor(root, supplied=None):
+    floor = CONFIG.get(":test-floor")
+    if floor is None:
+        return
+    minimum = floor[":min-tests"]
+    if type(minimum) is not int or minimum < 1:
+        raise ValueError("test floor must be positive")
+    count = supplied if supplied is not None else floor.get(":count")
+    if count is None:
+        count = summary_count((root / floor[":summary"]).read_text(), floor[":runner"])
+    if type(count) is not int or count < minimum:
+        raise ValueError(f"test count {count} below floor {minimum}")
+    print(f"TESTS {count} floor {minimum}")
+
+
+def prepare_baselines(root, operation):
+    for kind in TOOLS:
+        path = root / baseline_path(kind)
+        if path.exists():
+            parse_baseline(kind, path.read_text())
+        elif operation == "update":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, render_baseline(kind, {} if kind == "crap" else set()))
+
+
 def main():
     global CONFIG, SCOPE, LIMIT, TOOLS, CLJ
     parser = argparse.ArgumentParser()
@@ -700,6 +836,7 @@ def main():
     parser.add_argument("--root", default=".")
     parser.add_argument("--config", default="ratchets.edn")
     parser.add_argument("--base-ref")
+    parser.add_argument("--test-count", type=int)
     args = parser.parse_args()
     root = Path(args.root).resolve()
     try:
@@ -709,24 +846,23 @@ def main():
         CLJ = CONFIG.get(":clojure-root", "clj-web-app/src")
         manifest = read_edn(Path(__file__).parents[1].joinpath("tools.edn").read_text())
         TOOLS = {kind: (name, manifest[":" + name][":git/sha"]) for kind, name in [("crap", "crapper"), ("dry", "dryer")]}
-        # Validate baseline policy before running analyzers, including update.
-        for kind in TOOLS:
-            path = root / baseline_path(kind)
-            if path.exists():
-                parse_baseline(kind, path.read_text())
-            elif args.operation == "update":
-                path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write(path, render_baseline(kind, {} if kind == "crap" else set()))
+        prepare_baselines(root, args.operation)
+        ref = args.base_ref or os.environ.get("RATCHETS_BASE_REF") or os.environ.get("QUALITY_BASE_REF")
         current, pairs = scan(root)
+        test_floor(root, args.test_count)
+        pending = boundaries(root, args.operation, ref)
         errors = verdict(root, args.operation, current, pairs, date.today(), args.base_ref or (base_ref_from_env(os.environ) if args.operation == "check" else None))
         for error in errors:
             print(error, file=sys.stderr)
         if errors:
             return 1
+        for path, content in pending:
+            atomic_write(path, content)
         print("Quality ratchet passed." if args.operation == "check" else "Quality baselines updated.")
         return 0
     except Exception as error:
         print("NOT ANALYSED (run failed; no complete inventory)", file=sys.stderr)
+        print(f"ANALYSED 0 of {len(source_files(root)) if CONFIG else 0} first-party files (complete run not certified)", file=sys.stderr)
         if CONFIG:
             for path in source_files(root):
                 print("  " + path.relative_to(root).as_posix(), file=sys.stderr)

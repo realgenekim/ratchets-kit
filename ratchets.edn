@@ -1,4 +1,5 @@
-{:scope ["src" "resources/ratchets/driver"]
+{:coverage {:roots ["src" "resources/ratchets/driver"] :suffixes [".clj" ".py"] :exemptions {}}
+ :scope ["src" "resources/ratchets/driver"]
  :languages {:clojure ["*.clj"] :python ["*.py"]}
  :clojure-root "src" :limit 15
  :dryer {:threshold 0.82 :min-lines 4 :min-nodes 20}

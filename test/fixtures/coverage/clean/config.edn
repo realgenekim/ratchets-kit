@@ -1,0 +1,1 @@
+{:coverage {:roots ["src"] :suffixes [".py" ".css"] :exemptions {"src/style.css" "Stylesheets are outside analyzer support."}}}

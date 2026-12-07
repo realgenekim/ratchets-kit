@@ -1,0 +1,8 @@
+{:tool-commit "e344bb98b42d51d4ea58524b5d285591c9bfc86b"
+ :scope ["src" "resources/ratchets/driver"]
+ :entries {
+  "python resources/ratchets/driver/ratchet.py::clojure_identity" 17
+  "python resources/ratchets/driver/ratchet.py::crapper_report" 17
+  "python resources/ratchets/driver/ratchet.py::read_edn" 22
+  "python resources/ratchets/driver/ratchet.py::scan" 20
+ }}

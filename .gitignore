@@ -1,0 +1,7 @@
+.cpcache/
+.dev-loop/
+.clj-kondo/.cache/
+__pycache__/
+*.pyc
+core
+core.*

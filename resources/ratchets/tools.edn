@@ -1,0 +1,3 @@
+{:crapper {:git/url "https://github.com/realgenekim/crapper" :git/sha "e344bb98b42d51d4ea58524b5d285591c9bfc86b"}
+ :dryer {:git/url "https://github.com/realgenekim/dryer" :git/sha "99009614bbcac144863982da931159042f9b73b6"}
+ :pip ["tree-sitter==0.26.0" "tree-sitter-language-pack==1.22.1"]}

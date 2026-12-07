@@ -1,0 +1,54 @@
+# Inherit the kit
+
+Add this alias to the consumer's root `deps.edn` (a new root file is fine for a Python repository):
+
+```clojure
+{:aliases
+ {:ratchets
+  {:extra-deps {io.github.realgenekim/ratchets-kit {:local/root "../ratchets-kit"}}
+   :main-opts ["-m" "ratchets.main"]}}}
+```
+
+Once Gene chooses the remote owner, replace `:local/root` with `:git/url` and an exact `:git/sha`.
+The kit currently has no remote. Consumers do not pin analyzers: `resources/ratchets/tools.edn` owns those pins.
+
+1. Copy `resources/ratchets/consumer/ratchets.mk` into the consumer and include it from its Makefile. Its
+   `verify: ratchets-check` prerequisite makes the full check part of local verification.
+2. Copy `pre-push` into the consumer's hooks directory, make it executable, and configure `core.hooksPath` if
+   needed. Merge it with existing hooks rather than replacing their checks. It checks every introduced commit
+   in a clean detached worktree against `merge-base(commit, origin/main)`. A missing base fails closed.
+3. Copy the steps from `ci-step.yml` into required CI, after checkout with `fetch-depth: 0` and Clojure setup.
+4. Copy `ratchets.example.edn` to `ratchets.edn` and set source roots/globs, limit, dryer options, baseline paths,
+   and the Clojure source root used to group mass disappearances. Scope is a vector of repository-relative glob
+   patterns; language globs select files within scope. Omit `:languages` to select all supported extensions.
+5. Run `clojure -M:ratchets install-tools`, then `clojure -M:ratchets update` **once for first adoption** to record
+   today's findings. First adoption records debt; it never rewrites sources. Review and commit the full inventory
+   and baselines with the integration. No waivers are accepted. An existing empty CDC `:waivers {}` is readable;
+   nonempty waiver maps are refused. Generated baselines omit that key.
+6. Run `clojure -M:ratchets check` or `make verify`. Set `RATCHETS_BASE_REF` (or legacy `QUALITY_BASE_REF`) to the
+   trusted base revision to prevent baseline increases. CI requires a base. Local checks print a note if absent.
+
+A kit bump that makes new findings visible is **HOLD for Gene**, with the finding count. Do not run `update` to
+make such a bump green. Existing debt may shrink or disappear (STALE is a note); use `update` to lock in that gain.
+Updates retain the mass-vanish guard. Both old and proposed baselines are judged during a base-relative check.
+
+`check` and `update` run the same full scan locally and in CI. `explain` prints the EDN catalog. Tool installation
+uses `python3 -m venv`, falling back to `--without-pip` and an existing `pip --python` when ensurepip is unavailable.
+The cache is `~/.cache/ratchets-kit/<first 12 SHA-256 characters of tools.edn>`. Installation is idempotent and
+checks installed git provenance. A missing or mismatched installation refuses with:
+
+```
+run: clojure -M:ratchets install-tools
+```
+
+For this checkout, `clojure -M:check` checks the current consumer configuration; `clojure -M:check install-tools`
+is also supported. The kit's tests run with `make test`; set `RATCHETS_TEST_PYTHON` to a Python with the pinned
+packages when the audit venv is unavailable. `CRAPPER` and `DRYER` may select another provenance-checked installation.
+Temporary files on this Anvil deployment live under `/var/tmp/forge`; create that directory on other machines.
+
+Baseline keys and EDN data shapes follow CDC: complexity maps use language + qualified function identity,
+while duplicate sets hold sorted pairs of file + function identities. No line numbers enter keys. JS is scanned
+once per analyzer as byte-preserving unwrapped TypeScript, then identities map back to the original `.js` paths.
+Unsupported files, language exclusions, unwrap failures, name collisions, and JS files with no reported functions
+are visible in the inventory. This is not a coverage claim: CSS, embedded programs and extensionless Python remain
+outside v1. See `resources/ratchets/catalog.edn` for executable witnesses.

@@ -1,0 +1,7 @@
+# Checkout must use fetch-depth: 0 before these steps.
+- name: Install ratchets tools
+  run: clojure -M:ratchets install-tools
+- name: Check ratchets
+  env:
+    RATCHETS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+  run: clojure -M:ratchets check

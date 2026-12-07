@@ -1,0 +1,5 @@
+{:scope ["src" "resources/ratchets/driver"]
+ :languages {:clojure ["*.clj"] :python ["*.py"]}
+ :clojure-root "src" :limit 15
+ :dryer {:threshold 0.82 :min-lines 4 :min-nodes 20}
+ :baselines {:crap "quality/crap-baseline.edn" :dry "quality/dry-baseline.edn"}}

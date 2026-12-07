@@ -1,0 +1,4 @@
+{:paths ["src" "resources"]
+ :deps {org.clojure/clojure {:mvn/version "1.12.0"}}
+ :aliases {:check {:main-opts ["-m" "ratchets.main" "check"]}
+           :test {:extra-paths ["test"] :main-opts ["-m" "ratchets.test"]}}}

@@ -59,6 +59,8 @@ class Ratchets(unittest.TestCase):
         root = Path(directory)
         source = ROOT / 'test/fixtures' / fixture / twin
         shutil.copytree(source, root / 'src')
+        if (source / 'resources').is_dir():
+            (root / 'src/resources').rename(root / 'resources')
         (root / 'ratchets.edn').write_text('{:scope ["src"] :limit 15}')
         overlay = source / 'config.edn'
         if overlay.exists():
@@ -83,10 +85,15 @@ class Ratchets(unittest.TestCase):
                     except AssertionError as error:
                         result = subprocess.CompletedProcess([], 1, '', str(error))
                 else:
-                    if fixture == 'boundary':
-                        (root/'quality/boundary.edn').write_text('#{}')
+                    baselines = {'boundary': ('boundary.edn', '#{}'),
+                                 'embedded-js-css': ('embedded-js-css.edn', '{}')}
+                    env = {}
+                    if fixture in baselines:
+                        name, empty = baselines[fixture]
+                        (root/'quality'/name).write_text(empty)
                         init_git(root)
-                    result = self.run_driver(root, **({'RATCHETS_BASE_REF':'HEAD'} if fixture=='boundary' else {}))
+                        env['RATCHETS_BASE_REF'] = 'HEAD'
+                    result = self.run_driver(root, **env)
                 output = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 1 if twin=='red' else 0, output)
                 if twin=='red':
@@ -107,6 +114,8 @@ class Ratchets(unittest.TestCase):
                     self.assertEqual(len(measured_pairs),1)
     def test_catalog(self):
         catalog=r.read_edn((ROOT/'resources/ratchets/catalog.edn').read_text())
+        checkout = r.read_edn((ROOT/'ratchets.edn').read_text())
+        catalog[':ratchets'] += checkout[':boundaries']
         validate_catalog(catalog, self)
         for entry in catalog[':ratchets']:
             self.assertTrue((ROOT/entry[':fixture']).is_dir())
@@ -144,6 +153,49 @@ class Ratchets(unittest.TestCase):
             rule[':scope'] = ['absent/*.py']
             with self.assertRaisesRegex(ValueError, '0 files scanned'):
                 r.boundary_matches(root, rule)
+
+    def test_embedded_counts_only_shrink(self):
+        with tempfile.TemporaryDirectory(dir='/var/tmp/forge') as d:
+            root = self.setup_tree(d, 'embedded-js-css', 'clean')
+            debt = root/'quality/embedded-js-css.edn'
+            debt.write_text('{"src/page.clj" 2}')
+            init_git(root)
+            source = root/'src/page.clj'
+            source.write_text(source.read_text() + '\n(defn inline [] "fetch(1)")\n')
+            env = {'RATCHETS_BASE_REF': 'HEAD'}
+            result = self.run_driver(root, **env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = self.run_driver(root, 'update', **env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(r.read_edn(debt.read_text()), {'src/page.clj': 1})
+            source.write_text(source.read_text() + '\n(defn more [] "window.ready")\n')
+            self.assertIn('src/page.clj: 1 -> 2', self.run_driver(root, **env).stderr)
+            debt.write_text('{"src/page.clj" 3}')
+            self.assertIn('allowlist grew relative to merge-base', self.run_driver(root, **env).stderr)
+            debt.write_text('{"src/page.clj" 2}')
+            (root/'src/new.cljs').write_text('(ns new) (def code "function(){}")')
+            self.assertIn('src/new.cljs: 0 -> 1', self.run_driver(root, 'update', **env).stderr)
+
+    def test_embedded_reader_and_empty_scan(self):
+        rule = {':scope': ['src'], ':pattern': {':embedded-js-css': {
+            ':exempt-attributes': ['data-on-*', 'data-signals']}}}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root/'src').mkdir()
+            (root/'src/code.js').write_text('window.ready')
+            with self.assertRaisesRegex(ValueError, '0 files scanned'):
+                r.boundary_matches(root, rule)
+            (root/'src/case.cljc').write_text('''(ns case)
+; "document.title"
+#_"querySelector"
+(def regex #"fetch[(]")
+(def view [:div {:style "color: red; margin: 0; padding: 0"
+                 :data-ordinary "ignore => { run(); }"}])
+(def code #?(:clj "a(); b(); c()" :cljs "document.title"))
+(def attrs {#?@(:cljs [:data-on-click "document.title"])
+            :data-ordinary "window.title"})
+''')
+            self.assertEqual(r.boundary_matches(root, rule), {'src/case.cljc': 5})
 
     def test_floor_summary_counts(self):
         samples = [(':unittest', 'Ran 4 tests in 0.1s\nOK (skipped=2)\n', 2),

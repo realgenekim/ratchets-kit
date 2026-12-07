@@ -41,7 +41,7 @@ checks installed git provenance. A missing or mismatched installation refuses wi
 run: clojure -M:ratchets install-tools
 ```
 
-For this checkout, `clojure -M:check` checks the current consumer configuration; `clojure -M:check install-tools`
+For this checkout, `clojure -M:check --base-ref HEAD` checks the current configuration; `clojure -M:check install-tools`
 is also supported. The kit's tests run with `make test`; set `RATCHETS_TEST_PYTHON` to a Python with the pinned
 packages when the audit venv is unavailable. `CRAPPER` and `DRYER` may select another provenance-checked installation.
 Temporary files on this Anvil deployment live under `/var/tmp/forge`; create that directory on other machines.
@@ -84,6 +84,13 @@ Declare initial debt explicitly at adoption. `check` and `update` require `--bas
 owner (including an allowlist newly introduced with debt). Establish initial debt in a reviewed adoption
 commit before enabling the rule. `update` only removes owners whose occurrences disappeared, and never
 adds occurrences. Scope is a list of root paths or Python Path glob patterns. A zero-file boundary scan refuses.
+
+The `:embedded-js-css` boundary uses Babashka (`bb` on PATH) and its bundled rewrite-clj reader to scan
+string literals in `.clj`, `.cljc`, and `.cljs` files. Its baseline is a map such as
+`{"src/old.clj" 2}`, counting each matching literal once. Configure Datastar attribute keys with
+`:pattern {:embedded-js-css {:exempt-attributes ["data-on-*" "data-signals"]}}`.
+The trailing `*` matches an attribute key prefix. Use the same reviewed adoption process as other boundaries,
+then run `update` whenever counts drop to record the lower ceiling.
 
 Pass the current runner count with `check --test-count N` and declare `:test-floor {:min-tests 100}`.
 `:count` in the example is useful for generated consumer data and fixtures; regenerate it after each run.

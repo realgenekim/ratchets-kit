@@ -3,4 +3,12 @@
  :languages {:clojure ["*.clj"] :python ["*.py"]}
  :clojure-root "src" :limit 15
  :dryer {:threshold 0.82 :min-lines 4 :min-nodes 20}
+ :boundaries [{:id :embedded-js-css
+               :intent "Oh, we should add to ratchet kit -- no js or css in clj files; should be in resources/...  add to tests."
+               :objective "Keep browser code and styles in resources where the JS and CSS quality checks can measure them."
+               :ears "When a Clojure file adds embedded JS or CSS above its recorded count, check shall refuse."
+               :witness "test_catalog" :fixture "test/fixtures/embedded-js-css" :since "v1"
+               :scope ["src" "resources/ratchets/driver"]
+               :pattern {:embedded-js-css {:exempt-attributes ["data-on-*" "data-signals"]}}
+               :allowlist "quality/embedded-js-css.edn"}]
  :baselines {:crap "quality/crap-baseline.edn" :dry "quality/dry-baseline.edn"}}

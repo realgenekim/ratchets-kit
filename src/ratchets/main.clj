@@ -56,10 +56,12 @@
                     (try (provenance? venv tools) (catch Exception _ false)))
              (let [dir (.toFile (Files/createTempDirectory (java.nio.file.Paths/get "/var/tmp/forge" (make-array String 0)) "ratchets-launch-" (make-array FileAttribute 0)))
                    driver (io/file dir "driver/ratchet.py")
+                   reader (io/file dir "driver/embedded_js_css.clj")
                    manifest (io/file dir "tools.edn")]
                (try
                  (io/make-parents driver)
                  (spit driver (slurp (resource "driver/ratchet.py")))
+                 (spit reader (slurp (resource "driver/embedded_js_css.clj")))
                  (spit manifest (slurp (resource "tools.edn")))
                  (run! (concat [(str venv "/bin/python") (str driver) command "--root" (System/getProperty "user.dir")] options)
                        {"CRAPPER" (str venv "/bin/crapper") "DRYER" (str venv "/bin/dryer")})

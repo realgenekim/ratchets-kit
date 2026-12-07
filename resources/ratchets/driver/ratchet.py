@@ -741,19 +741,46 @@ def owner_entries(text):
     return entries
 
 
-def boundary_base(root, ref, path):
+def boundary_entries(text, counted):
+    if not counted:
+        return dict.fromkeys(owner_entries(text), 1)
+    entries = read_edn(text)
+    if not isinstance(entries, dict) or any(
+        not isinstance(path, str) or path.startswith(":") or type(count) is not int or count < 1
+        for path, count in entries.items()
+    ):
+        raise ValueError("count baseline must be an EDN map of file paths to positive integers")
+    return entries
+
+
+def boundary_base(root, ref, path, counted):
     if not ref:
         raise ValueError("boundary requires --base-ref or RATCHETS_BASE_REF (merge-base target)")
     base = git(root, "merge-base", "HEAD", ref).strip()
     exists = git(root, "ls-tree", "--name-only", base, "--", path).strip()
-    return owner_entries(git(root, "show", f"{base}:{path}")) if exists else set()
+    return boundary_entries(git(root, "show", f"{base}:{path}"), counted) if exists else {}
+
+
+def embedded_counts(root, files, exemptions):
+    reader = Path(__file__).with_name("embedded_js_css.clj")
+    request = json.dumps([exemptions, [str(f) for f in files]], ensure_ascii=False)
+    result = subprocess.run(["bb", reader], input=request, capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    counts = read_edn(result.stdout)
+    return {f.relative_to(root).as_posix(): count
+            for f, count in zip(files, counts, strict=True) if count}
 
 
 def boundary_matches(root, rule):
     files = walk_files(root, rule[":scope"], skip=False)
+    pattern = rule[":pattern"]
+    if ":embedded-js-css" in pattern:
+        files = [f for f in files if f.suffix in {".clj", ".cljc", ".cljs"}]
     if not files:
         raise ValueError("0 files scanned; refusing vacuous pass")
-    pattern = rule[":pattern"]
+    if ":embedded-js-css" in pattern:
+        return embedded_counts(root, files, pattern[":embedded-js-css"][":exempt-attributes"])
     if ":token" in pattern:
         regex = r"(?<![\w/-])" + re.escape(pattern[":token"]) + r"(?![\w/-])"
     else:
@@ -766,14 +793,23 @@ def boundaries(root, operation, ref):
     pending = []
     for rule in CONFIG.get(":boundaries", []):
         path = rule[":allowlist"]
-        allowed = owner_entries((root / path).read_text())
-        previous = boundary_base(root, ref, path)
-        if allowed - previous:
+        counted = ":embedded-js-css" in rule[":pattern"]
+        allowed = boundary_entries((root / path).read_text(), counted)
+        previous = boundary_base(root, ref, path, counted)
+        if any(count > previous.get(owner, 0) for owner, count in allowed.items()):
             raise ValueError("allowlist grew relative to merge-base: " + path)
         current = boundary_matches(root, rule)
-        if current - allowed:
-            raise ValueError("NEW forbidden occurrence: " + ", ".join(sorted(current - allowed)))
-        pending.append((root / path, "#{" + " ".join(quoted(x) for x in sorted(allowed & current)) + "}\n"))
+        if not counted:
+            current = dict.fromkeys(current, 1)
+        grew = sorted(owner for owner, count in current.items() if count > allowed.get(owner, 0))
+        if grew:
+            if counted:
+                details = ", ".join(f"{owner}: {allowed.get(owner, 0)} -> {current[owner]}" for owner in grew)
+                raise ValueError("embedded-js-css: " + details)
+            raise ValueError("NEW forbidden occurrence: " + ", ".join(grew))
+        content = ("{" + " ".join(f"{quoted(owner)} {current[owner]}" for owner in sorted(current))
+                   if counted else "#{" + " ".join(quoted(owner) for owner in sorted(current)))
+        pending.append((root / path, content + "}\n"))
     return pending if operation == "update" else []
 
 

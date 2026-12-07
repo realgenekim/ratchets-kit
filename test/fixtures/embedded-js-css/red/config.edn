@@ -1,0 +1,4 @@
+{:boundaries [{:id :embedded-js-css
+               :scope ["src"]
+               :pattern {:embedded-js-css {:exempt-attributes ["data-on-*" "data-signals"]}}
+               :allowlist "quality/embedded-js-css.edn"}]}
